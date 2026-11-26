@@ -1,9 +1,9 @@
 # flipiii
 A bit-flipping generatve sequencer for Monome Grid using iii
 
-Current Version 2.2.1
+Current Version 1.0.0
 
-[![fipiii 1.0](img/flipiii_1.0_thumbnail.jpg)]
+![fipiii 1.0](img/flipiii_1.0_thumbnail.jpg)
 
 ## Overview
 Flipiii is an generative, 6-track sequencer based on the probability of bits flipping in two parallel shift registers to determine notes and gates. The first two tracks can be for melody or modulation and the last four tracks are for drum triggers.
