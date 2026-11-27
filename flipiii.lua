@@ -25,6 +25,7 @@ local step_ct, chained, flipped = 0, 0, false
 local corrupt_sel, corr_sel_h = {true, true}, {false, false}
 local corr_held_x, corr_target, corr_press_t, corr_slewing = nil, nil, 0, false
 local play_blink_t, buf_blink_t = 0, 0
+local act_pset, pset_h, pset_blink_n, pset_blink_t = nil, nil, nil, 0
 local holds, H_CFG = {}, {}
 local p_btns = {{3, 1}, {4, 3}, {14, 4}, {15, 5}}
 local grid_dirty = true
@@ -127,6 +128,38 @@ local function kill_drum_grp(g)
 end
 local function kill_act() kill_track(1); kill_track(2); kill_drum_grp(1); kill_drum_grp(2) end
 
+local function save_pset(n)
+  local d = {mi = midi_in, t = {}, p = {}}
+  for i = 1, 2 do d.t[i] = {m = tracks[i].mode, c = tracks[i].ch} end
+  for i = 1, 4 do d.p[i] = {n = pulses[i].note, c = pulses[i].ch} end
+  pset_write(n, d)
+  pset_write(100, {id = n})
+  act_pset, pset_blink_n, pset_blink_t = n, n, sys_t
+end
+
+local function load_pset(n)
+  local d = pset_read(n)
+  if not d then return end
+  kill_act()
+  if d.mi ~= nil then midi_in = d.mi end
+  if d.t then
+    for i = 1, 2 do
+      if d.t[i] then tracks[i].mode, tracks[i].ch, tracks[i].last_cc = d.t[i].m or 0, d.t[i].c or 1, nil end
+    end
+  end
+  if d.p then
+    for i = 1, 4 do
+      if d.p[i] then pulses[i].note, pulses[i].ch = d.p[i].n or pulses[i].note, d.p[i].c or 10 end
+    end
+  end
+  act_pset = n
+  pset_write(100, {id = n})
+end
+
+pset_init("flipiii")
+local last_p = pset_read(100)
+if last_p and last_p.id then load_pset(last_p.id) end
+
 local buf = {chained = 0, flipped = false, tracks = {{len = 16, reg = {}}, {len = 16, reg = {}}}}
 local function copy_reg(dst, src)
   for x = 1, 16 do dst[x] = {b = src[x].b, v = src[x].v} end
@@ -164,7 +197,7 @@ end
 
 local function chg_pg(pg)
   act_pg = pg
-  pulse_h, corr_sel_h = {}, {false, false}
+  pulse_h, corr_sel_h, pset_h = {}, {false, false}, nil
   corr_held_x, corr_target, corr_slewing = nil, nil, false
   if pg == 5 then midi_focus = 2 end
   redraw()
@@ -407,8 +440,12 @@ local sys_m = metro.init(function()
       p.trigs[h.x], h.mod = (p.trigs[h.x] == 2) and 1 or 2, true; redraw()
     end
   end
+  if pset_h and not pset_h.mod and (sys_t - pset_h.t) >= 2.0 then
+    pset_h.mod = true; save_pset(pset_h.n); redraw()
+  end
   if play_blink_t > 0 and (sys_t - play_blink_t) >= 0.75 then play_blink_t = 0; redraw() end
   if buf_blink_t > 0 and (sys_t - buf_blink_t) >= 0.5 then buf_blink_t = 0; redraw() end
+  if pset_blink_t > 0 and (sys_t - pset_blink_t) >= 0.75 then pset_blink_t, pset_blink_n = 0, nil; redraw() end
 end, 0.01)
 
 function event_midi(d1, d2, d3)
@@ -535,28 +572,40 @@ function event_grid(x, y, z)
       redraw()
     end
     return
-  elseif act_pg == 5 and z == 1 then
-    if y == 2 and (x == 1 or x == 2) then midi_focus = x
-    elseif midi_focus == 2 and (x == 15 or x == 16) and y >= 3 and y <= 8 then midi_sel_row, midi_sel_col = y, x
-    elseif x == 13 then
-      local d = inc_delta(y, 5)
-      if d then
-        if midi_focus == 1 then midi_in = clamp(midi_in + d, -1, 16)
-        elseif midi_sel_row <= 4 then
-          local ti = midi_sel_row - 2
-          local t = tracks[ti]
-          kill_track(ti)
-          if midi_sel_col == 15 then t.mode, t.last_cc = clamp(t.mode + d, 0, 127), nil
-          else t.ch = clamp(t.ch + d, -1, 16) end
-        else
-          local p = pulses[midi_sel_row - 4]
-          if p.act then tx(midi_note_off, p.act, 0, p.ch); p.act = nil end
-          if midi_sel_col == 15 then p.note = clamp(p.note + d, 0, 127)
-          else p.ch = clamp(p.ch + d, -1, 16) end
+  elseif act_pg == 5 then
+    if y == 2 and x >= 4 and x <= 11 then
+      local n = x - 3
+      if z == 1 then
+        pset_h = {n = n, t = sys_t, mod = false}
+      elseif pset_h and pset_h.n == n then
+        if not pset_h.mod and pset_slot[n] then load_pset(n) end
+        pset_h = nil; redraw()
+      end
+      return
+    elseif z == 1 then
+      if y == 2 and (x == 1 or x == 2) then midi_focus = x
+      elseif midi_focus == 2 and (x == 15 or x == 16) and y >= 3 and y <= 8 then midi_sel_row, midi_sel_col = y, x
+      elseif x == 13 then
+        local d = inc_delta(y, 5)
+        if d then
+          if midi_focus == 1 then midi_in = clamp(midi_in + d, -1, 16)
+          elseif midi_sel_row <= 4 then
+            local ti = midi_sel_row - 2
+            local t = tracks[ti]
+            kill_track(ti)
+            if midi_sel_col == 15 then t.mode, t.last_cc = clamp(t.mode + d, 0, 127), nil
+            else t.ch = clamp(t.ch + d, -1, 16) end
+          else
+            local p = pulses[midi_sel_row - 4]
+            if p.act then tx(midi_note_off, p.act, 0, p.ch); p.act = nil end
+            if midi_sel_col == 15 then p.note = clamp(p.note + d, 0, 127)
+            else p.ch = clamp(p.ch + d, -1, 16) end
+          end
         end
       end
+      redraw()
     end
-    redraw(); return
+    return
   end
 
   if act_pg == 0 then
@@ -644,6 +693,10 @@ local function hw_redraw()
   elseif act_pg == 5 then
     grid_led(1, 2, midi_focus == 1 and 15 or 4)
     grid_led(2, 2, midi_focus == 2 and 15 or 4)
+    for n = 1, 8 do
+      local br = (pset_blink_n == n) and (blk_st and 15 or 0) or (act_pset == n and 15 or (pset_slot[n] and 10 or 2))
+      grid_led(n + 3, 2, br)
+    end
     draw_inc(13)
     if midi_focus == 1 then
       draw_text(ch_strs[midi_in], 1, 4)
