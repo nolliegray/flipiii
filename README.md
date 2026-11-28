@@ -120,7 +120,7 @@ Tap a step for an **OR** trigger, which fires whenever an active bit enters its 
 
 Hold a step for a pulsing **AND** trigger, which only fires when all **AND** steps in that row have active bits simultaneously. 
 
-Velocity us derived from the firing bit's stored value, scaled across 45–109. An accent of +16 is added to the average of **AND** triggers or simultaneous **OR** hits.
+Velocity is derived from the firing bit's stored value, scaled across 45–109. An accent of +16 is added to the average of **AND** triggers or simultaneous **OR** hits.
 ![Tracks Sequence Modulation and Drums](img/flipiii_Tracks-Drum.png)
 
 ## Scale - Sequencer Tracks
