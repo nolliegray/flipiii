@@ -1,5 +1,5 @@
 # flipiii
-A bit-flipping generatve sequencer for Monome Grid using iii
+A bit-flipping generative sequencer for Monome Grid using iii
 
 Current Version 1.0.0
 
